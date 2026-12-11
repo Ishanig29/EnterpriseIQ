@@ -1,0 +1,55 @@
+openapi: 3.0.1
+info:
+  title: EnterpriseIQ Copilot Connector
+  description: Ask the EnterpriseIQ RAG knowledge base from Microsoft Copilot Studio.
+  version: 1.0.0
+servers:
+  - url: https://YOUR-HOSTNAME
+paths:
+  /api/copilot/ask:
+    post:
+      operationId: AskEnterpriseKnowledge
+      summary: Ask a question against indexed enterprise documents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question:
+                  type: string
+                  description: The user's natural-language question.
+                top_k:
+                  type: integer
+                  default: 4
+                  minimum: 1
+                  maximum: 10
+      responses:
+        "200":
+          description: Grounded answer with retrieved source references
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  answer:
+                    type: string
+                  provider:
+                    type: string
+                  sources:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        citation:
+                          type: string
+                        filename:
+                          type: string
+                        chunk_index:
+                          type: integer
+                        excerpt:
+                          type: string
+        "422":
+          description: Invalid request

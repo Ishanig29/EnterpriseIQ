@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "enterpriseiq": {
+      "command": "C:\\path\\to\\EnterpriseIQ\\.venv\\Scripts\\python.exe",
+      "args": [
+        "C:\\path\\to\\EnterpriseIQ\\mcp_server\\server.py"
+      ],
+      "env": {
+        "CHROMA_PATH": "C:\\path\\to\\EnterpriseIQ\\data\\chroma",
+        "WORKFLOW_DB_PATH": "C:\\path\\to\\EnterpriseIQ\\data\\workflows.db",
+        "EMBEDDING_PROVIDER": "huggingface",
+        "MCP_REQUESTER": "your.name"
+      }
+    }
+  }
+}

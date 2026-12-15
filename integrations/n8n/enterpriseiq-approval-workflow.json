@@ -1,0 +1,228 @@
+{
+  "name": "EnterpriseIQ - Workflow Request Approval",
+  "id": "EnterpriseIQApproval1",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "enterpriseiq-workflow",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a1",
+      "name": "Webhook: workflow request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "6f0f6a52-8a43-4e83-9b0a-enterpriseiq"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate the payload EnterpriseIQ sends after a human decision.\nconst body = $json.body ?? $json;\nconst REQUEST_TYPES = ['HR policy clarification','Leave exception','IT access request',\n  'Expense clarification','Shipment exception','General support'];\nconst errors = [];\nconst str = (v) => typeof v === 'string' && v.trim().length > 0;\nif (!str(body.request_id)) errors.push('request_id is required');\nif (!REQUEST_TYPES.includes(body.request_type)) errors.push('request_type is not an allowed type');\nif (!str(body.requester)) errors.push('requester is required');\nif (!str(body.details) || body.details.length > 4000) errors.push('details must be 1-4000 characters');\nif (body.priority && !['low','normal','high'].includes(body.priority)) errors.push('priority must be low, normal or high');\nconst approval = body.approval ?? {};\nif (approval.status === 'approved' && !str(approval.approver)) errors.push('approved requests must name the approver');\nif (approval.status === 'approved' && approval.approver && body.requester &&\n    approval.approver.toLowerCase() === body.requester.toLowerCase()) errors.push('requester cannot approve their own request');\n\nlet route = 0;               // 0 = invalid\nif (errors.length === 0) route = approval.status === 'approved' ? 2 : 1;   // 1 = needs approval, 2 = approved\nreturn [{ json: { route, errors, request: body } }];"
+      },
+      "id": "a2",
+      "name": "Validate payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ $json.route }}"
+      },
+      "id": "a3",
+      "name": "Route by approval",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { response: { status: 'invalid', errors: $json.errors } } }];"
+      },
+      "id": "a4",
+      "name": "Build validation error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.response) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "a5",
+      "name": "Respond 400 invalid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Route an unapproved request to the approver group for its type.\nconst groups = {\n  'HR policy clarification': 'people-operations', 'Leave exception': 'line-manager',\n  'IT access request': 'it-access-approvers', 'Expense clarification': 'finance-approvers',\n  'Shipment exception': 'station-supervisor', 'General support': 'service-desk',\n};\nconst r = $json.request;\nreturn [{ json: { response: {\n  status: 'approval_required', request_id: r.request_id,\n  approver_group: groups[r.request_type],\n  message: 'Request is valid but has no human approval. Approve it in EnterpriseIQ first.',\n}}}];"
+      },
+      "id": "a6",
+      "name": "Route to approver group",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.response) }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "a7",
+      "name": "Respond 202 approval required",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Record the approved outcome in workflow static data (persists for active/production executions).\nconst r = $json.request;\nconst store = $getWorkflowStaticData('global');\nstore.records = store.records ?? [];\nconst already = store.records.find((x) => x.request_id === r.request_id);\nconst record = {\n  request_id: r.request_id, request_type: r.request_type, requester: r.requester,\n  priority: r.priority ?? 'normal', approver: r.approval.approver,\n  recorded_at: new Date().toISOString(),\n};\nif (!already) store.records.push(record);\nreturn [{ json: { response: {\n  status: already ? 'already_recorded' : 'recorded',\n  request_id: r.request_id, approver: r.approval.approver,\n  total_recorded: store.records.length, recorded_at: (already ?? record).recorded_at,\n}}}];"
+      },
+      "id": "a8",
+      "name": "Record approved outcome",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.response) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "a9",
+      "name": "Respond 200 recorded",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        500
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook: workflow request": {
+      "main": [
+        [
+          {
+            "node": "Validate payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate payload": {
+      "main": [
+        [
+          {
+            "node": "Route by approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by approval": {
+      "main": [
+        [
+          {
+            "node": "Build validation error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Route to approver group",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record approved outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build validation error": {
+      "main": [
+        [
+          {
+            "node": "Respond 400 invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route to approver group": {
+      "main": [
+        [
+          {
+            "node": "Respond 202 approval required",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record approved outcome": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 recorded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {}
+}
